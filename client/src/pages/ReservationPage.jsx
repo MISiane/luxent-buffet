@@ -1,4 +1,5 @@
 import Logo from '../components/Logo.jsx'
+import BuffetCarousel from '../components/BuffetCarousel.jsx'
 import FormField from '../components/FormField.jsx'
 import SelectField from '../components/SelectField.jsx'
 import CountInput from '../components/CountInput.jsx'
@@ -28,6 +29,7 @@ export default function ReservationPage() {
             />
           ) : (
             <>
+              <BuffetCarousel />
               <h1 className="text-xl sm:text-2xl font-semibold text-black text-center">
                 Holiday Buffet 2026 Early Booking Reservation
               </h1>

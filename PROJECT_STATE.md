@@ -19,7 +19,7 @@ Reservation form + Express API + PostgreSQL. JWT-protected admin dashboard (read
 - Files: PascalCase.jsx components, camelCase others, snake_case DB
 
 ## Decisions
-- Buffet dates (v1 seed): 2026-12-24, 2026-12-25, 2026-12-30, 2026-12-31
+- Buffet dates: full "December to Remember" schedule, 2026-12-18 to 2027-01-02 (16 dates; v1 seed had 12-24, 12-25, 12-30, 12-31; rest added in migration 007)
 - Pricing constants: adult ₱1999, kid ₱999 (backend authoritative)
 - Admin: single seeded user, no refresh token in v1
 - Admin scope: read-only table + CSV export (no status/edit/delete)
