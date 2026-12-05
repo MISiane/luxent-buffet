@@ -36,7 +36,7 @@ export default function ReservationTable({
   if (reservations.length === 0) {
     return (
       <div className="rounded-lg border border-line bg-white p-10 text-center">
-        <p className="font-display text-xl font-semibold text-ink">
+        <p className="text-base font-semibold text-ink">
           {isFiltered ? 'No reservations match' : 'No reservations yet'}
         </p>
         <p className="mt-1 text-sm text-muted">

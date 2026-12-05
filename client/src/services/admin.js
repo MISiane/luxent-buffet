@@ -16,9 +16,12 @@ export async function updateReservationStatus(id, status) {
 }
 
 // CSV is not JSON — bypass apiRequest and use fetch directly.
-export async function downloadReservationsCsv(status) {
+export async function downloadReservationsCsv({ status, date } = {}) {
   const base = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-  const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+  const params = new URLSearchParams()
+  if (status) params.set('status', status)
+  if (date) params.set('date', date)
+  const qs = params.toString() ? `?${params}` : ''
   const res = await fetch(`${base}/api/admin/reservations/export${qs}`, {
     headers: { Authorization: `Bearer ${getToken()}` },
   })

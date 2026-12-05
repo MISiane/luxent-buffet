@@ -9,9 +9,12 @@ import {
   updateReservationStatus,
 } from '../services/admin.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { formatBuffetDate } from '../utils/formatDate.js'
 
-const buttonFocus =
+const focusRing =
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-paper'
+
+const secondaryButton = `whitespace-nowrap rounded-md border border-line bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-paper disabled:opacity-50 ${focusRing}`
 
 export default function AdminDashboardPage() {
   const [reservations, setReservations] = useState([])
@@ -19,13 +22,14 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [filter, setFilter] = useState('')
+  const [dateFilter, setDateFilter] = useState('')
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [pendingIds, setPendingIds] = useState(new Set())
   const { logout } = useAuth()
   const navigate = useNavigate()
 
-  // Load everything once; status tabs, counts and search all work on this list.
+  // Load everything once; tabs, counts, date and search all work on this list.
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -51,29 +55,44 @@ export default function AdminDashboardPage() {
     return () => window.removeEventListener('auth:logout', handler)
   }, [navigate])
 
-  const counts = useMemo(() => {
-    const c = { all: reservations.length }
-    for (const r of reservations) c[r.status] = (c[r.status] || 0) + 1
-    return c
-  }, [reservations])
+  // Only dates that have bookings, earliest first.
+  const dateOptions = useMemo(
+    () => [...new Set(reservations.map((r) => r.buffet_date))].sort(),
+    [reservations]
+  )
 
-  const visible = useMemo(() => {
+  // Date and search narrow everything; the summary and tab counts follow them.
+  const scoped = useMemo(() => {
     const q = query.trim().toLowerCase()
     return reservations.filter((r) => {
-      if (filter && r.status !== filter) return false
+      if (dateFilter && r.buffet_date !== dateFilter) return false
       if (!q) return true
       return [r.full_name, r.email, r.contact_number, String(r.id)]
         .join(' ')
         .toLowerCase()
         .includes(q)
     })
-  }, [reservations, filter, query])
+  }, [reservations, dateFilter, query])
+
+  const counts = useMemo(() => {
+    const c = { all: scoped.length }
+    for (const r of scoped) c[r.status] = (c[r.status] || 0) + 1
+    return c
+  }, [scoped])
+
+  const visible = useMemo(
+    () => (filter ? scoped.filter((r) => r.status === filter) : scoped),
+    [scoped, filter]
+  )
 
   async function handleExport() {
     setExporting(true)
     setError(null)
     try {
-      await downloadReservationsCsv(filter || undefined)
+      await downloadReservationsCsv({
+        status: filter || undefined,
+        date: dateFilter || undefined,
+      })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -120,19 +139,24 @@ export default function AdminDashboardPage() {
 
   function clearFilters() {
     setFilter('')
+    setDateFilter('')
     setQuery('')
   }
 
-  const isFiltered = filter !== '' || query.trim() !== ''
+  const isFiltered = filter !== '' || dateFilter !== '' || query.trim() !== ''
+  const exportScope = [
+    dateFilter ? formatBuffetDate(dateFilter) : null,
+    filter || null,
+  ].filter(Boolean)
 
   return (
     <main className="min-h-screen bg-paper text-ink">
       <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <div className="font-display text-xl font-semibold">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+          <div className="whitespace-nowrap text-sm font-semibold">
             Le Monet Hotel{' '}
-            <span className="font-sans text-sm font-normal text-muted">
-              Admin
+            <span className="hidden font-normal text-muted sm:inline">
+              / Buffet reservations
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -141,51 +165,37 @@ export default function AdminDashboardPage() {
               onClick={handleExport}
               disabled={exporting || loading}
               title={
-                filter
-                  ? 'Exports only the selected status'
+                exportScope.length
+                  ? `Exports: ${exportScope.join(', ')} (search is not applied)`
                   : 'Exports all reservations'
               }
-              className={`rounded-md border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-paper disabled:opacity-50 ${buttonFocus}`}
+              className={secondaryButton}
             >
               {exporting ? 'Exporting…' : 'Export CSV'}
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className={`rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark ${buttonFocus}`}
-            >
+            <button type="button" onClick={handleLogout} className={secondaryButton}>
               Log out
             </button>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-3xl font-semibold">
-              Reservations
-            </h1>
-            <p className="mt-1 text-sm text-muted">
-              Newest first. Change a status right in the list.
-            </p>
-          </div>
+      <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold">Reservations</h1>
           <button
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
             disabled={loading}
-            className={`rounded-md border border-line bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-paper disabled:opacity-50 ${buttonFocus}`}
+            className={secondaryButton}
           >
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
 
-        <div className="mt-6">
-          <SummaryBar reservations={reservations} />
-        </div>
+        <SummaryBar reservations={scoped} />
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-          <StatusFilter value={filter} onChange={setFilter} counts={counts} />
+        <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-full sm:w-72">
             <svg
               aria-hidden="true"
@@ -208,31 +218,51 @@ export default function AdminDashboardPage() {
               className="w-full rounded-md border border-line bg-white py-2 pl-9 pr-3 text-sm text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand"
             />
           </div>
+          <select
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            aria-label="Filter by buffet date"
+            className="rounded-md border border-line bg-white px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand"
+          >
+            <option value="">All dates</option>
+            {dateOptions.map((d) => (
+              <option key={d} value={d}>
+                {formatBuffetDate(d)}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm text-muted sm:ml-auto">
+            Showing {visible.length} of {reservations.length}
+          </p>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
-          >
-            {error}
-          </div>
-        )}
+        <div>
+          <StatusFilter value={filter} onChange={setFilter} counts={counts} />
 
-        <div className="mt-4">
-          {loading && reservations.length === 0 ? (
-            <div className="rounded-lg border border-line bg-white p-10 text-center text-sm text-muted">
-              Loading reservations…
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              {error}
             </div>
-          ) : (
-            <ReservationTable
-              reservations={visible}
-              onStatusChange={handleStatusChange}
-              pendingIds={pendingIds}
-              isFiltered={isFiltered}
-              onClearFilters={clearFilters}
-            />
           )}
+
+          <div className="mt-4">
+            {loading && reservations.length === 0 ? (
+              <div className="rounded-lg border border-line bg-white p-10 text-center text-sm text-muted">
+                Loading reservations…
+              </div>
+            ) : (
+              <ReservationTable
+                reservations={visible}
+                onStatusChange={handleStatusChange}
+                pendingIds={pendingIds}
+                isFiltered={isFiltered}
+                onClearFilters={clearFilters}
+              />
+            )}
+          </div>
         </div>
       </div>
     </main>
