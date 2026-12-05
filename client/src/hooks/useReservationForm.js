@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { computeTotal, validateField } from '../utils/validators.js'
+import {
+  computeTotal,
+  kidPriceFor,
+  validateField,
+} from '../utils/validators.js'
 import { createReservation } from '../services/reservations.js'
 
 const INITIAL = {
@@ -11,14 +15,21 @@ const INITIAL = {
   kids: 0,
 }
 
-export function useReservationForm() {
+export function useReservationForm(dates = []) {
   const [values, setValues] = useState(INITIAL)
   const [errors, setErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(null)
   const [submitError, setSubmitError] = useState(null)
 
-  const total = computeTotal(values.adults, values.kids)
+  // Prices depend on the chosen date; no date yet means no price or total.
+  const selectedDate = dates.find((d) => d.date === values.buffet_date)
+  const adultPrice = selectedDate ? selectedDate.adult_price : null
+  const kidPrice = adultPrice === null ? null : kidPriceFor(adultPrice)
+  const total =
+    adultPrice === null
+      ? null
+      : computeTotal(adultPrice, values.adults, values.kids)
 
   function setField(field, value) {
     setValues((v) => ({ ...v, [field]: value }))
@@ -71,6 +82,8 @@ export function useReservationForm() {
   return {
     values,
     errors,
+    adultPrice,
+    kidPrice,
     total,
     submitting,
     submitted,

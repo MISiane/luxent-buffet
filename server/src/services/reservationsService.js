@@ -1,26 +1,37 @@
 import { pool } from '../config/db.js'
-import { computeTotal } from '../utils/pricing.js'
+import { computeTotal, kidPriceFor } from '../utils/pricing.js'
 
-export async function isActiveBuffetDate(dateStr) {
+// Returns { adult_price } for an active date, or null if it is not bookable.
+export async function findActiveBuffetDate(dateStr) {
   const { rows } = await pool.query(
-    'SELECT 1 FROM buffet_dates WHERE date = $1 AND is_active = TRUE',
+    'SELECT adult_price FROM buffet_dates WHERE date = $1 AND is_active = TRUE',
     [dateStr]
   )
-  return rows.length > 0
+  if (rows.length === 0) return null
+  return { adult_price: Number(rows[0].adult_price) }
 }
 
 export async function listActiveBuffetDates() {
   const { rows } = await pool.query(
-    `SELECT date, label
+    `SELECT date, label, menu, adult_price
        FROM buffet_dates
       WHERE is_active = TRUE
       ORDER BY date ASC`
   )
-  return rows
+  return rows.map((r) => {
+    const adult_price = Number(r.adult_price)
+    return {
+      date: r.date,
+      label: r.label,
+      menu: r.menu,
+      adult_price,
+      kid_price: kidPriceFor(adult_price),
+    }
+  })
 }
 
-export async function createReservation(input) {
-  const total_amount = computeTotal(input)
+export async function createReservation(input, adultPrice) {
+  const total_amount = computeTotal(adultPrice, input)
   const { rows } = await pool.query(
     `INSERT INTO reservations
        (full_name, contact_number, email, buffet_date, adults, kids, total_amount)
