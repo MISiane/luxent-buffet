@@ -20,7 +20,7 @@ Reservation form + Express API + PostgreSQL. JWT-protected admin dashboard (read
 
 ## Decisions
 - Buffet dates: full "December to Remember" schedule, 2026-12-18 to 2027-01-02 (16 dates; v1 seed had 12-24, 12-25, 12-30, 12-31; rest added in migration 007)
-- Pricing constants: adult ₱1999, kid ₱999 (backend authoritative)
+- Pricing: per date. buffet_dates.adult_price (₱1,200 to ₱2,999 per the schedule poster); kids pay 50% of it (KID_RATE in server/src/utils/pricing.js). Backend authoritative; reservations.total_amount is NUMERIC(10,2) (migration 008)
 - Admin: single seeded user, no refresh token in v1
 - Admin scope: read-only table + CSV export (no status/edit/delete)
 - No capacity or per-email limits

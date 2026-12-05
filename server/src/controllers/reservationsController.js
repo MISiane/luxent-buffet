@@ -1,6 +1,6 @@
 import {
   createReservation,
-  isActiveBuffetDate,
+  findActiveBuffetDate,
   listActiveBuffetDates,
 } from '../services/reservationsService.js'
 
@@ -8,8 +8,8 @@ export async function create(req, res, next) {
   try {
     const input = req.validated
 
-    const active = await isActiveBuffetDate(input.buffet_date)
-    if (!active) {
+    const buffetDate = await findActiveBuffetDate(input.buffet_date)
+    if (!buffetDate) {
       return res.status(400).json({
         success: false,
         message: 'Selected date is not available.',
@@ -17,7 +17,7 @@ export async function create(req, res, next) {
       })
     }
 
-    const reservation = await createReservation(input)
+    const reservation = await createReservation(input, buffetDate.adult_price)
     return res.status(201).json({ success: true, data: reservation })
   } catch (err) {
     next(err)

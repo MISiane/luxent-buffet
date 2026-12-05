@@ -5,14 +5,22 @@ import SelectField from '../components/SelectField.jsx'
 import CountInput from '../components/CountInput.jsx'
 import LiveTotal from '../components/LiveTotal.jsx'
 import ConfirmationMessage from '../components/ConfirmationMessage.jsx'
+import { formatPesoCompact } from '../utils/formatCurrency.js'
 import { useBuffetDates } from '../hooks/useBuffetDates.js'
 import { useReservationForm } from '../hooks/useReservationForm.js'
 
 export default function ReservationPage() {
   const { dates, loading: datesLoading, error: datesError } = useBuffetDates()
-  const form = useReservationForm()
+  const form = useReservationForm(dates)
 
-  const dateOptions = dates.map((d) => ({ value: d.date, label: d.label }))
+  // "December 24, 2026 (₱2,599) – Noche Buena: Filipino-American"
+  // Price comes before the menu so it survives truncation in a narrow dropdown.
+  const dateOptions = dates.map((d) => ({
+    value: d.date,
+    label: `${d.label} (${formatPesoCompact(d.adult_price)})${
+      d.menu ? ` – ${d.menu}` : ''
+    }`,
+  }))
 
   return (
     <main className="holiday-bg min-h-screen px-4 py-10 sm:py-16">
@@ -148,6 +156,8 @@ export default function ReservationPage() {
                 <LiveTotal
                   adults={form.values.adults}
                   kids={form.values.kids}
+                  adultPrice={form.adultPrice}
+                  kidPrice={form.kidPrice}
                   total={form.total}
                 />
 
