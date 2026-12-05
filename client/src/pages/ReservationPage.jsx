@@ -43,9 +43,8 @@ export default function ReservationPage() {
               </h1>
               <p className="mt-3 text-sm text-gray-700 text-center">
                 Enter your details and submit to avail of our holiday buffet
-                early booking rate, valid until November 30. Prepayment is
-                required to confirm your reservation. Our team will contact you
-                to arrange payment.
+                early booking rate. Prepayment is required to confirm your
+                reservation. Our team will contact you to arrange payment.
               </p>
 
               <form
