@@ -37,7 +37,7 @@ export default function AdminLoginPage() {
           <Logo />
         </header>
         <div className="rounded-lg bg-white shadow-xl p-6 sm:p-8">
-          <h1 className="font-display text-3xl font-semibold text-ink text-center">
+          <h1 className="text-xl font-semibold text-ink text-center">
             Admin login
           </h1>
           <p className="mt-1 text-sm text-muted text-center">

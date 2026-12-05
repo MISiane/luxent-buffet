@@ -6,16 +6,27 @@ import {
 } from '../services/adminService.js'
 import { toCsv } from '../utils/csv.js'
 
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
+
+// Reads ?status= and ?date= and returns { filters } or { error } for a 400.
+function parseFilters(query) {
+  const { status, date } = query
+  if (status && !ALLOWED_STATUSES.includes(status)) {
+    return { error: 'Invalid status filter.' }
+  }
+  if (date && !DATE_REGEX.test(date)) {
+    return { error: 'Invalid date filter.' }
+  }
+  return { filters: { status: status || undefined, date: date || undefined } }
+}
+
 export async function getReservations(req, res, next) {
   try {
-    const status = req.query.status
-    if (status && !ALLOWED_STATUSES.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid status filter.',
-      })
+    const { filters, error } = parseFilters(req.query)
+    if (error) {
+      return res.status(400).json({ success: false, message: error })
     }
-    const data = await listReservations(status)
+    const data = await listReservations(filters)
     return res.json({ success: true, data })
   } catch (err) {
     next(err)
@@ -24,14 +35,11 @@ export async function getReservations(req, res, next) {
 
 export async function exportReservationsCsv(req, res, next) {
   try {
-    const status = req.query.status
-    if (status && !ALLOWED_STATUSES.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid status filter.',
-      })
+    const { filters, error } = parseFilters(req.query)
+    if (error) {
+      return res.status(400).json({ success: false, message: error })
     }
-    const rows = await exportReservations(status)
+    const rows = await exportReservations(filters)
 
     const headers = [
       'id',
@@ -63,7 +71,9 @@ export async function exportReservationsCsv(req, res, next) {
 
     const csv = toCsv(headers, lines)
     const stamp = new Date().toISOString().slice(0, 10)
-    const suffix = status ? `_${status}` : ''
+    const suffix =
+      (filters.date ? `_${filters.date}` : '') +
+      (filters.status ? `_${filters.status}` : '')
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader(

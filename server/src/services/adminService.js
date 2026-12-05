@@ -18,13 +18,19 @@ function decorate(row) {
   }
 }
 
-export async function listReservations(status) {
+// Optional filters: status ('pending'...) and buffet date ('YYYY-MM-DD').
+async function queryReservations({ status, date } = {}) {
   const params = []
-  let where = ''
+  const clauses = []
   if (status) {
     params.push(status)
-    where = ` WHERE status = $1`
+    clauses.push(`status = $${params.length}`)
   }
+  if (date) {
+    params.push(date)
+    clauses.push(`buffet_date = $${params.length}`)
+  }
+  const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''
   const { rows } = await pool.query(
     `SELECT ${SELECT_COLUMNS}
        FROM reservations${where}
@@ -34,20 +40,12 @@ export async function listReservations(status) {
   return rows.map(decorate)
 }
 
-export async function exportReservations(status) {
-  const params = []
-  let where = ''
-  if (status) {
-    params.push(status)
-    where = ` WHERE status = $1`
-  }
-  const { rows } = await pool.query(
-    `SELECT ${SELECT_COLUMNS}
-       FROM reservations${where}
-      ORDER BY created_at DESC`,
-    params
-  )
-  return rows.map(decorate)
+export function listReservations(filters) {
+  return queryReservations(filters)
+}
+
+export function exportReservations(filters) {
+  return queryReservations(filters)
 }
 
 export async function updateReservationStatus(id, status) {

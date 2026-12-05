@@ -7,7 +7,7 @@ export default function StatusFilter({ value, onChange, counts }) {
     <div
       role="group"
       aria-label="Filter by status"
-      className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
+      className="flex gap-1 overflow-x-auto border-b border-line"
     >
       {TABS.map((tab) => {
         const active = value === tab.value
@@ -18,22 +18,16 @@ export default function StatusFilter({ value, onChange, counts }) {
             type="button"
             onClick={() => onChange(tab.value)}
             aria-pressed={active}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium
-              focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-paper
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium
+              focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand
               ${
                 active
-                  ? 'bg-brand text-white'
-                  : 'text-ink hover:bg-line/60'
+                  ? 'border-brand text-brand'
+                  : 'border-transparent text-muted hover:text-ink'
               }`}
           >
             {tab.label}
-            <span
-              className={`ml-1.5 tabular-nums ${
-                active ? 'text-white/80' : 'text-muted'
-              }`}
-            >
-              {count}
-            </span>
+            <span className="ml-1.5 tabular-nums text-muted">{count}</span>
           </button>
         )
       })}
