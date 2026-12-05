@@ -14,6 +14,14 @@
   --color-brand-dark: #651717;
 }
 
+/* Hide the scrollbar on swipeable strips (touch and keyboard still scroll). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Le Monet Hotel photo background with a dark overlay so the white logo text stays readable. */
 .holiday-bg {
   background-color: #1a1a1a;
