@@ -26,10 +26,40 @@ function GuestDetails({ r }) {
   )
 }
 
+// Shows whether a confirmed guest has been emailed, with a retry when not.
+function EmailStatus({ r, onSendEmail, sending }) {
+  if (r.status !== 'confirmed') return null
+  if (r.confirmation_sent_at) {
+    return (
+      <p
+        className="mt-1 text-xs text-muted"
+        title={`Emailed ${r.confirmation_sent_at_manila}`}
+      >
+        Guest emailed
+      </p>
+    )
+  }
+  return (
+    <p className="mt-1 flex items-center gap-2 text-xs">
+      <span className="text-amber-700">Not emailed</span>
+      <button
+        type="button"
+        onClick={() => onSendEmail(r.id)}
+        disabled={sending}
+        className="rounded-sm font-medium text-brand underline hover:text-brand-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+      >
+        {sending ? 'Sending…' : 'Send email'}
+      </button>
+    </p>
+  )
+}
+
 export default function ReservationTable({
   reservations,
   onStatusChange,
+  onSendEmail,
   pendingIds,
+  emailingIds,
   isFiltered,
   onClearFilters,
 }) {
@@ -68,12 +98,19 @@ export default function ReservationTable({
           >
             <div className="flex items-start justify-between gap-3">
               <GuestDetails r={r} />
-              <StatusSelect
-                id={r.id}
-                value={r.status}
-                onChange={(v) => onStatusChange(r.id, v)}
-                disabled={pendingIds.has(r.id)}
-              />
+              <div className="flex flex-col items-end">
+                <StatusSelect
+                  id={r.id}
+                  value={r.status}
+                  onChange={(v) => onStatusChange(r.id, v)}
+                  disabled={pendingIds.has(r.id)}
+                />
+                <EmailStatus
+                  r={r}
+                  onSendEmail={onSendEmail}
+                  sending={emailingIds.has(r.id)}
+                />
+              </div>
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
               <div>
@@ -135,6 +172,11 @@ export default function ReservationTable({
                     value={r.status}
                     onChange={(v) => onStatusChange(r.id, v)}
                     disabled={pendingIds.has(r.id)}
+                  />
+                  <EmailStatus
+                    r={r}
+                    onSendEmail={onSendEmail}
+                    sending={emailingIds.has(r.id)}
                   />
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap text-muted">

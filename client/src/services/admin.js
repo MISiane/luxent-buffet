@@ -6,13 +6,23 @@ export async function fetchReservations(status) {
   return res.data
 }
 
-export async function updateReservationStatus(id, status) {
+// Both calls return { reservation, email }. `email` is null unless the server
+// tried to send a confirmation: { result: 'sent' | 'failed' | 'not_configured', message }.
+export async function updateReservationStatus(id, status, { notify = true } = {}) {
   const res = await apiRequest(`/api/admin/reservations/${id}/status`, {
     method: 'PATCH',
-    body: { status },
+    body: { status, notify },
     auth: true,
   })
-  return res.data
+  return { reservation: res.data, email: res.email || null }
+}
+
+export async function sendConfirmationEmail(id) {
+  const res = await apiRequest(
+    `/api/admin/reservations/${id}/confirmation-email`,
+    { method: 'POST', auth: true }
+  )
+  return { reservation: res.data, email: res.email || null }
 }
 
 // CSV is not JSON — bypass apiRequest and use fetch directly.

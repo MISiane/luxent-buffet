@@ -3,10 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import ReservationTable from '../components/ReservationTable.jsx'
 import StatusFilter from '../components/StatusFilter.jsx'
 import SummaryBar from '../components/SummaryBar.jsx'
+import ConfirmEmailDialog from '../components/ConfirmEmailDialog.jsx'
 import {
   fetchReservations,
   downloadReservationsCsv,
   updateReservationStatus,
+  sendConfirmationEmail,
 } from '../services/admin.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { formatBuffetDate } from '../utils/formatDate.js'
@@ -26,6 +28,9 @@ export default function AdminDashboardPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [pendingIds, setPendingIds] = useState(new Set())
+  const [emailingIds, setEmailingIds] = useState(new Set())
+  const [confirming, setConfirming] = useState(null) // reservation waiting for a choice
+  const [notice, setNotice] = useState(null) // { kind: 'success' | 'warning', text }
   const { logout } = useAuth()
   const navigate = useNavigate()
 
@@ -100,12 +105,46 @@ export default function AdminDashboardPage() {
     }
   }
 
-  async function handleStatusChange(id, status) {
+  // Turns the server's email outcome into a message for the admin.
+  // statusSaved is false when the admin only retried the email (no status change).
+  function showEmailNotice(email, { statusSaved = true } = {}) {
+    const prefix = statusSaved ? 'Status saved. ' : ''
+    if (!email) {
+      setNotice(null)
+    } else if (email.result === 'sent') {
+      setNotice({ kind: 'success', text: email.message })
+    } else if (email.result === 'not_configured') {
+      setNotice({ kind: 'warning', text: `${prefix}${email.message}` })
+    } else {
+      setNotice({
+        kind: 'warning',
+        text: `${statusSaved ? 'Status saved, but the' : 'The'} email was not sent. ${email.message} Use "Send email" on the reservation to try again.`,
+      })
+    }
+  }
+
+  function replaceReservation(updated) {
+    setReservations((rows) => rows.map((r) => (r.id === updated.id ? updated : r)))
+  }
+
+  // Confirming a never-emailed reservation asks first; everything else applies at once.
+  function requestStatusChange(id, status) {
+    const row = reservations.find((r) => r.id === id)
+    if (!row || row.status === status) return
+    if (status === 'confirmed' && !row.confirmation_sent_at) {
+      setConfirming(row)
+      return
+    }
+    applyStatusChange(id, status)
+  }
+
+  async function applyStatusChange(id, status, { notify = true } = {}) {
     const previous = reservations.find((r) => r.id === id)
     if (!previous || previous.status === status) return
 
     setPendingIds((s) => new Set(s).add(id))
     setError(null)
+    setNotice(null)
 
     // Optimistic update
     setReservations((rows) =>
@@ -113,10 +152,11 @@ export default function AdminDashboardPage() {
     )
 
     try {
-      const updated = await updateReservationStatus(id, status)
-      setReservations((rows) =>
-        rows.map((r) => (r.id === id ? updated : r))
-      )
+      const { reservation, email } = await updateReservationStatus(id, status, {
+        notify,
+      })
+      replaceReservation(reservation)
+      showEmailNotice(email)
     } catch (err) {
       // Rollback
       setReservations((rows) =>
@@ -125,6 +165,31 @@ export default function AdminDashboardPage() {
       setError(err.message || 'Failed to update status')
     } finally {
       setPendingIds((s) => {
+        const next = new Set(s)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  function handleDialogChoice(notify) {
+    const row = confirming
+    setConfirming(null)
+    applyStatusChange(row.id, 'confirmed', { notify })
+  }
+
+  async function handleSendEmail(id) {
+    setEmailingIds((s) => new Set(s).add(id))
+    setError(null)
+    setNotice(null)
+    try {
+      const { reservation, email } = await sendConfirmationEmail(id)
+      replaceReservation(reservation)
+      showEmailNotice(email, { statusSaved: false })
+    } catch (err) {
+      setError(err.message || 'Failed to send email')
+    } finally {
+      setEmailingIds((s) => {
         const next = new Set(s)
         next.delete(id)
         return next
@@ -248,6 +313,26 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
+          {notice && (
+            <div
+              role="status"
+              className={`mt-4 flex items-start justify-between gap-3 rounded-md border p-3 text-sm ${
+                notice.kind === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="shrink-0 font-medium underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           <div className="mt-4">
             {loading && reservations.length === 0 ? (
               <div className="rounded-lg border border-line bg-white p-10 text-center text-sm text-muted">
@@ -256,8 +341,10 @@ export default function AdminDashboardPage() {
             ) : (
               <ReservationTable
                 reservations={visible}
-                onStatusChange={handleStatusChange}
+                onStatusChange={requestStatusChange}
+                onSendEmail={handleSendEmail}
                 pendingIds={pendingIds}
+                emailingIds={emailingIds}
                 isFiltered={isFiltered}
                 onClearFilters={clearFilters}
               />
@@ -265,6 +352,14 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      {confirming && (
+        <ConfirmEmailDialog
+          reservation={confirming}
+          onChoose={handleDialogChoice}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
     </main>
   )
 }
