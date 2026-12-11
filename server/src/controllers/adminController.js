@@ -2,8 +2,10 @@ import {
   listReservations,
   exportReservations,
   updateReservationStatus,
+  findReservation,
   ALLOWED_STATUSES,
 } from '../services/adminService.js'
+import { deliverConfirmation } from '../services/confirmationService.js'
 import { toCsv } from '../utils/csv.js'
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
@@ -105,15 +107,71 @@ export async function patchReservationStatus(req, res, next) {
       })
     }
 
-    const updated = await updateReservationStatus(id, status)
-    if (!updated) {
+    const outcome = await updateReservationStatus(id, status)
+    if (!outcome) {
       return res.status(404).json({
         success: false,
         message: 'Reservation not found.',
       })
     }
 
-    return res.json({ success: true, data: updated })
+    let { reservation } = outcome
+    let email = null
+
+    // Email only when it newly becomes confirmed, has never been emailed, and the
+    // admin did not choose "confirm without email" (notify: false).
+    const notify = (req.body || {}).notify !== false
+    if (
+      notify &&
+      status === 'confirmed' &&
+      outcome.previousStatus !== 'confirmed' &&
+      !reservation.confirmation_sent_at
+    ) {
+      email = await deliverConfirmation(id)
+      if (email.reservation) reservation = email.reservation
+    }
+
+    return res.json({
+      success: true,
+      data: reservation,
+      email: email && { result: email.result, message: email.message },
+    })
+  } catch (err) {
+    next(err)
+  }
+}
+
+// Lets the admin retry (or send late) the confirmation email for a confirmed booking.
+export async function sendConfirmationEmail(req, res, next) {
+  try {
+    const id = Number(req.params.id)
+    if (!Number.isInteger(id) || id < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid reservation id.',
+      })
+    }
+
+    const reservation = await findReservation(id)
+    if (!reservation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Reservation not found.',
+      })
+    }
+    if (reservation.status !== 'confirmed') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only confirmed reservations can be emailed.',
+      })
+    }
+
+    const email = await deliverConfirmation(id)
+    return res.json({
+      success: true,
+      data: email.reservation || reservation,
+      email: { result: email.result, message: email.message },
+    })
   } catch (err) {
     next(err)
   }
