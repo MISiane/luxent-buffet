@@ -1,16 +1,15 @@
-import { base64Url, buildMimeMessage } from '../utils/mime.js'
-
-// Sends mail through the Gmail API over HTTPS (port 443), signed in as the hotel's
-// Gmail account. HTTPS is used on purpose: Render's free plan blocks SMTP ports.
+// Sends mail through a small Google Apps Script "mail relay" running on the hotel's
+// Gmail account (see docs/confirmation-email-setup.md and docs/apps-script/mail-relay.gs).
+// The server posts the message over HTTPS; the script sends it from Gmail. This avoids
+// SMTP (blocked on Render's free plan) and avoids Google OAuth app publishing.
 //
-// Required environment variables (see docs/confirmation-email-setup.md):
-//   GMAIL_USER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN
-// Optional: EMAIL_FROM_NAME (default "Le Monet Hotel")
+// Environment variables:
+//   MAIL_RELAY_URL     the Apps Script web app address (ends in /exec)
+//   MAIL_RELAY_SECRET  must match SECRET in the script
+//   EMAIL_FROM_NAME    optional, default "Le Monet Hotel"
 
-const TOKEN_URL = process.env.GMAIL_TOKEN_URL || 'https://oauth2.googleapis.com/token'
-const SEND_URL =
-  process.env.GMAIL_SEND_URL || 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send'
-const TIMEOUT_MS = 10000
+const TIMEOUT_MS = 25000 // Apps Script can take a few seconds to wake up
+const EMAIL_PATTERN = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
 
 // An error whose message is safe and useful to show to the admin.
 export class EmailError extends Error {
@@ -22,126 +21,93 @@ export class EmailError extends Error {
 
 function config() {
   return {
-    user: process.env.GMAIL_USER,
-    clientId: process.env.GMAIL_CLIENT_ID,
-    clientSecret: process.env.GMAIL_CLIENT_SECRET,
-    refreshToken: process.env.GMAIL_REFRESH_TOKEN,
+    url: process.env.MAIL_RELAY_URL,
+    secret: process.env.MAIL_RELAY_SECRET,
     fromName: process.env.EMAIL_FROM_NAME || 'Le Monet Hotel',
   }
 }
 
 export function isEmailConfigured() {
   const c = config()
-  return Boolean(c.user && c.clientId && c.clientSecret && c.refreshToken)
+  return Boolean(c.url && c.secret)
 }
 
-let cachedToken = null // { value, expiresAt }
-
-async function getAccessToken({ forceRefresh = false } = {}) {
-  if (!forceRefresh && cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
-    return cachedToken.value
-  }
-  const c = config()
-  let res
+// The secret travels in the request, so only allow https (or a local test server).
+function assertSafeUrl(value) {
+  let url
   try {
-    res = await fetch(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: c.clientId,
-        client_secret: c.clientSecret,
-        refresh_token: c.refreshToken,
-        grant_type: 'refresh_token',
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
-  } catch (err) {
-    throw new EmailError('Could not reach Google to sign in to Gmail.', err.message)
+    url = new URL(value)
+  } catch {
+    throw new EmailError('The mail relay address on Render is not a valid web address.')
   }
-
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok || !body.access_token) {
-    cachedToken = null
-    if (body.error === 'invalid_grant') {
-      throw new EmailError(
-        'The Gmail sign-in has expired or was revoked. Create a new refresh token and update it on Render.',
-        'invalid_grant'
-      )
-    }
-    if (body.error === 'invalid_client') {
-      throw new EmailError(
-        'Google rejected the Gmail client ID or secret. Check them on Render.',
-        'invalid_client'
-      )
-    }
-    throw new EmailError(
-      'Google would not sign in to Gmail. Check the Gmail settings on Render.',
-      `${res.status} ${body.error || ''}`
-    )
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !local) {
+    throw new EmailError('The mail relay address on Render must start with https://.')
   }
-
-  cachedToken = {
-    value: body.access_token,
-    expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000,
-  }
-  return cachedToken.value
+  return url
 }
 
-async function postMessage(raw, accessToken) {
-  return fetch(SEND_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ raw }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  })
+const RELAY_ERRORS = {
+  unauthorized:
+    'The mail relay rejected the secret. Make sure MAIL_RELAY_SECRET on Render matches SECRET in the script.',
+  not_set_up:
+    'The mail relay script still has its placeholder secret. Set SECRET in the script, then deploy a new version.',
+  quota:
+    'The daily email limit for this Gmail account has been reached (100 a day on a free account). Try again tomorrow.',
+  bad_recipient: "The guest's email address was refused by the mail relay.",
 }
 
 export async function sendMail({ to, subject, text, html }) {
   const c = config()
-  const message = buildMimeMessage({
-    fromName: c.fromName,
-    fromAddress: c.user,
-    to,
-    subject,
-    text,
-    html,
-  })
-  const raw = base64Url(message)
+  const url = assertSafeUrl(c.url)
+  if (!EMAIL_PATTERN.test(to || '')) {
+    throw new EmailError("The guest's email address does not look valid.")
+  }
 
   let res
   try {
-    res = await postMessage(raw, await getAccessToken())
-    if (res.status === 401) {
-      // Cached token went stale: get a fresh one and try once more.
-      res = await postMessage(raw, await getAccessToken({ forceRefresh: true }))
-    }
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // Apps Script answers a POST with a redirect to the result; fetch follows it.
+      redirect: 'follow',
+      body: JSON.stringify({
+        secret: c.secret,
+        to,
+        subject,
+        text,
+        html,
+        fromName: c.fromName,
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
   } catch (err) {
-    if (err instanceof EmailError) throw err
-    throw new EmailError('Could not reach Gmail to send the email.', err.message)
+    throw new EmailError('Could not reach the mail relay (Google Apps Script).', err.message)
   }
 
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const apiMessage = body?.error?.message || ''
-    if (res.status === 403 && /not been used|disabled/i.test(apiMessage)) {
-      throw new EmailError(
-        'The Gmail API is not turned on for this Google project. Enable it in Google Cloud.',
-        apiMessage
-      )
-    }
-    if (res.status === 403 || res.status === 401) {
-      throw new EmailError(
-        'Gmail refused to send. The saved sign-in may be missing permission to send email.',
-        `${res.status} ${apiMessage}`
-      )
-    }
-    if (res.status === 429) {
-      throw new EmailError('Gmail is limiting sends right now. Try again later.', apiMessage)
-    }
-    throw new EmailError('Gmail could not send the email.', `${res.status} ${apiMessage}`)
+  const raw = await res.text()
+  let body = null
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    // Not JSON: typically a Google sign-in or error page.
   }
-  return { messageId: body.id }
+
+  if (!body) {
+    throw new EmailError(
+      'The mail relay sent an unexpected reply. Check that the script is deployed as a web app open to "Anyone" and that the address on Render ends in /exec.',
+      `${res.status} non-JSON reply`
+    )
+  }
+
+  if (!body.ok) {
+    const known = RELAY_ERRORS[body.error]
+    if (known) throw new EmailError(known, body.error)
+    throw new EmailError(
+      'The mail relay hit an error while sending the email.',
+      `${body.error || 'unknown'} ${body.detail || ''}`.trim()
+    )
+  }
+
+  return {}
 }

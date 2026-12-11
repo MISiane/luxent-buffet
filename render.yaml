@@ -24,13 +24,9 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
-      - key: GMAIL_USER
+      - key: MAIL_RELAY_URL
         sync: false
-      - key: GMAIL_CLIENT_ID
-        sync: false
-      - key: GMAIL_CLIENT_SECRET
-        sync: false
-      - key: GMAIL_REFRESH_TOKEN
+      - key: MAIL_RELAY_SECRET
         sync: false
 
 databases:
